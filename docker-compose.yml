@@ -1,0 +1,127 @@
+services:
+  ldap:
+    image: dcm4che/slapd-dcm4chee:${LDAP_VERSION}
+    restart: unless-stopped
+
+    environment:
+      LDAP_BASE_DN: ${LDAP_BASE_DN}
+      LDAP_ROOTPASS: ${LDAP_ROOTPASS}
+      ARCHIVE_DEVICE_NAME: ${ARCHIVE_DEVICE_NAME}
+      AE_TITLE: ${AE_TITLE}
+      STORAGE_DIR: ${STORAGE_DIR}
+
+    volumes:
+      - ./data/ldap:/var/lib/openldap/openldap-data
+      - ./data/slapd.d:/etc/openldap/slapd.d
+
+    networks:
+      - pacs-internal
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    image: dcm4che/postgres-dcm4chee:${POSTGRES_VERSION}
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+
+    networks:
+      pacs-internal:
+      pacs-agent:
+        aliases:
+          - hospital-postgres
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  arc:
+    image: dcm4che/dcm4chee-arc-psql:${DCM4CHEE_VERSION}
+    restart: unless-stopped
+
+    depends_on:
+      - ldap
+      - db
+
+    ports:
+      - "127.0.0.1:${PACS_HTTP_PORT:-8088}:8080"
+      - "127.0.0.1:${PACS_DICOM_PORT:-11112}:11112"
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+      LDAP_BASE_DN: ${LDAP_BASE_DN}
+      LDAP_ROOTPASS: ${LDAP_ROOTPASS}
+      ARCHIVE_DEVICE_NAME: ${ARCHIVE_DEVICE_NAME}
+
+      WILDFLY_CHOWN: /storage
+      WILDFLY_WAIT_FOR: "ldap:389 db:5432"
+
+    volumes:
+      - ./data/wildfly:/opt/wildfly/standalone
+      - ./data/storage:/storage
+
+    networks:
+      - pacs-internal
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ohif:
+    image: ohif/app:latest
+    restart: unless-stopped
+
+    depends_on:
+      - arc
+
+    ports:
+      - "127.0.0.1:${OHIF_PORT:-3000}:80"
+
+    volumes:
+      - ./ohif/app-config.js:/usr/share/nginx/html/app-config.js:ro
+
+    networks:
+      - pacs-internal
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  pacs-internal:
+    driver: bridge
+
+  pacs-agent:
+    name: pacs-hospital-agent-network
+    driver: bridge
