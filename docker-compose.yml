@@ -123,5 +123,5 @@ networks:
     driver: bridge
 
   pacs-agent:
-    name: pacs-hospital-agent-network
+    name: pacs-central-backend-network
     driver: bridge
